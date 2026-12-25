@@ -1,10 +1,12 @@
 # API Contract — Module 01: Voice Translation
 
-Base URL (local development): `http://localhost:8000/api/v1/voice`
+Base URL (local development): `http://localhost:8000/api/v1`
+
+Pipeline: **Microphone → Audio upload → Hindi speech-to-text → English translation → SQLite storage → AI command understanding**
 
 ## 1. Health Check
 
-`GET /health`
+`GET /voice/health`
 
 **Response `200 OK`**
 ```json
@@ -16,66 +18,93 @@ Base URL (local development): `http://localhost:8000/api/v1/voice`
 }
 ```
 
-## 2. Transcribe Audio
+## 2. Translate Voice (Upload → Hindi STT → English → SQLite → Command Preview)
 
-`POST /transcribe`
+`POST /voice/translate`
 
 **Content-Type:** `multipart/form-data`
-- `audio` (file, required): Recorded audio file (`.webm`, `.wav`, `.mp3`, `.m4a`, `.ogg`).
-- `language` (string, optional): ISO 639-1 source language code (default: `"auto"`).
+- `audio` (file, required): Recorded audio file (`.webm`, `.wav`, `.mp3`, `.m4a`, `.ogg`, `.flac`).
 
 **Response `200 OK`**
 ```json
 {
-  "transcript": "Hello Jarvis, translate this sentence.",
-  "language": "en",
-  "duration_seconds": 2.4,
-  "provider": "mock"
+  "status": "success",
+  "translation_id": 1,
+  "original_text": "भावना को फोन लगाओ",
+  "translated_text": "Call Bhavna.",
+  "source_language": "hi",
+  "target_language": "en",
+  "command": {
+    "intent": "make_call",
+    "entities": {
+      "contact_name": "Bhavna"
+    },
+    "status": "ready",
+    "question": null
+  }
 }
 ```
 
-## 3. Translate Text
+## 3. Parse English Command (Optional Preview Endpoint)
 
-`POST /translate`
+`POST /voice/parse-command`
 
 **Content-Type:** `application/json`
 ```json
 {
-  "text": "Hello Jarvis",
-  "source_language": "auto",
-  "target_language": "hi"
+  "text": "Call her"
 }
 ```
 
 **Response `200 OK`**
 ```json
 {
-  "original_text": "Hello Jarvis",
-  "translated_text": "[hi] Hello Jarvis",
-  "source_language": "auto",
-  "target_language": "hi",
-  "provider": "mock"
+  "intent": "make_call",
+  "entities": {},
+  "status": "needs_clarification",
+  "question": "Who would you like me to call?"
 }
 ```
 
-## 4. End-to-End Voice Process (Transcribe + Translate)
+## 4. List Translation History (Paginated)
 
-`POST /process`
-
-**Content-Type:** `multipart/form-data`
-- `audio` (file, required): Recorded audio file.
-- `source_language` (string, optional): ISO 639-1 code or `"auto"` (default: `"auto"`).
-- `target_language` (string, optional): ISO 639-1 target language code (default: `"en"`).
+`GET /translations?limit=20&offset=0`
 
 **Response `200 OK`**
 ```json
 {
-  "transcript": "Hello Jarvis, translate this sentence.",
-  "translated_text": "[hi] Hello Jarvis, translate this sentence.",
-  "source_language": "en",
-  "target_language": "hi",
-  "duration_seconds": 2.4,
-  "provider": "mock"
+  "items": [
+    {
+      "id": 1,
+      "original_text": "भावना को फोन लगाओ",
+      "translated_text": "Call Bhavna.",
+      "source_language": "hi",
+      "target_language": "en",
+      "status": "translated",
+      "created_at": "2026-12-25T09:00:00Z"
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+## 5. Get Single Translation
+
+`GET /translations/{id}`
+
+Returns one `TranslationHistoryItem`, or `404 Not Found`.
+
+## 6. Delete Translation
+
+`DELETE /translations/{id}`
+
+**Response `200 OK`**
+```json
+{
+  "status": "deleted",
+  "id": 1
 }
 ```
 
@@ -84,6 +113,6 @@ Base URL (local development): `http://localhost:8000/api/v1/voice`
 Standard FastAPI JSON error payload:
 ```json
 {
-  "detail": "Unsupported audio format."
+  "detail": "Uploaded audio file is empty."
 }
 ```

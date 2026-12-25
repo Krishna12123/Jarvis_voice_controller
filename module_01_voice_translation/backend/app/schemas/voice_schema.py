@@ -1,4 +1,8 @@
-from pydantic import BaseModel, Field
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.command_schema import StructuredCommand
 
 
 class HealthResponse(BaseModel):
@@ -8,31 +12,39 @@ class HealthResponse(BaseModel):
     translation_provider: str
 
 
-class TranscriptionResponse(BaseModel):
-    transcript: str
-    language: str
-    duration_seconds: float = Field(ge=0.0)
-    provider: str
-
-
-class TranslationRequest(BaseModel):
+class TextTranslateRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000)
-    source_language: str = Field(default="auto", min_length=2, max_length=10)
-    target_language: str = Field(..., min_length=2, max_length=10)
 
 
-class TranslationResponse(BaseModel):
+class VoiceTranslateResponse(BaseModel):
+    status: str = "success"
+    translation_id: int
+    original_text: str
+    translated_text: str
+    source_language: str = "hi"
+    target_language: str = "en"
+    command: StructuredCommand
+
+
+class TranslationHistoryItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
     original_text: str
     translated_text: str
     source_language: str
     target_language: str
-    provider: str
+    status: str
+    created_at: datetime
 
 
-class VoiceProcessResponse(BaseModel):
-    transcript: str
-    translated_text: str
-    source_language: str
-    target_language: str
-    duration_seconds: float = Field(ge=0.0)
-    provider: str
+class TranslationHistoryListResponse(BaseModel):
+    items: list[TranslationHistoryItem]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+class DeleteTranslationResponse(BaseModel):
+    status: str = "deleted"
+    id: int

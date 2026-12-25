@@ -1,4 +1,4 @@
-const API_BASE = '/api/v1/voice';
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 async function parseResponse(response) {
   if (!response.ok) {
@@ -17,44 +17,40 @@ async function parseResponse(response) {
 }
 
 export async function checkHealth() {
-  const response = await fetch(`${API_BASE}/health`);
+  const response = await fetch(`${BASE_URL}/api/v1/voice/health`);
   return parseResponse(response);
 }
 
-export async function transcribeAudio(audioBlob, language = 'auto') {
-  const formData = new FormData();
-  formData.append('audio', audioBlob, 'recording.webm');
-  formData.append('language', language);
-
-  const response = await fetch(`${API_BASE}/transcribe`, {
-    method: 'POST',
-    body: formData,
-  });
-  return parseResponse(response);
-}
-
-export async function translateText(text, sourceLanguage = 'auto', targetLanguage = 'hi') {
-  const response = await fetch(`${API_BASE}/translate`, {
+export async function translateSpokenText(text) {
+  const response = await fetch(`${BASE_URL}/api/v1/voice/translate-text`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      source_language: sourceLanguage,
-      target_language: targetLanguage,
-    }),
+    body: JSON.stringify({ text }),
   });
   return parseResponse(response);
 }
 
-export async function processVoice(audioBlob, sourceLanguage = 'auto', targetLanguage = 'hi') {
+export async function translateVoice(audioBlob) {
   const formData = new FormData();
-  formData.append('audio', audioBlob, 'recording.webm');
-  formData.append('source_language', sourceLanguage);
-  formData.append('target_language', targetLanguage);
+  formData.append('audio', audioBlob, 'voice.webm');
 
-  const response = await fetch(`${API_BASE}/process`, {
+  const response = await fetch(`${BASE_URL}/api/v1/voice/translate`, {
     method: 'POST',
     body: formData,
+  });
+  return parseResponse(response);
+}
+
+export async function fetchHistory(limit = 20, offset = 0) {
+  const response = await fetch(
+    `${BASE_URL}/api/v1/translations?limit=${encodeURIComponent(limit)}&offset=${encodeURIComponent(offset)}`
+  );
+  return parseResponse(response);
+}
+
+export async function deleteTranslation(id) {
+  const response = await fetch(`${BASE_URL}/api/v1/translations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
   return parseResponse(response);
 }

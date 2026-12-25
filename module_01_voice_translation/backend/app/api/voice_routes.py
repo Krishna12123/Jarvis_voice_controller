@@ -1,24 +1,35 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.schemas.voice_schema import (
-    HealthResponse,
-    TranscriptionResponse,
-    TranslationRequest,
-    TranslationResponse,
-    VoiceProcessResponse,
+from app.database.connection import get_db
+from app.database.repository import (
+    delete_translation,
+    get_translation,
+    list_translations,
+    save_translation,
 )
-from app.services.audio_service import AudioService
-from app.services.speech_service import SpeechService
-from app.services.translation_service import TranslationService
+from app.schemas.command_schema import CommandParseRequest, StructuredCommand
+from app.schemas.voice_schema import (
+    DeleteTranslationResponse,
+    HealthResponse,
+    TextTranslateRequest,
+    TranslationHistoryItem,
+    TranslationHistoryListResponse,
+    VoiceTranslateResponse,
+)
+from app.services.audio_service import AudioService, process_voice
+from app.services.command_parser.command_parser import parse_command
+from app.services.translation.translator import detect_and_translate
 from app.utils.logger import get_logger
 
-router = APIRouter(prefix="/api/v1/voice", tags=["Voice Translation"])
+router = APIRouter(prefix="/api/v1", tags=["Voice Translation"])
 logger = get_logger(__name__)
 
 
-@router.get("/health", response_model=HealthResponse)
-async def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
+@router.get("/voice/health", response_model=HealthResponse)
+def health_check(settings: Settings = Depends(get_settings)) -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="module_01_voice_translation",
@@ -27,77 +38,142 @@ async def health_check(settings: Settings = Depends(get_settings)) -> HealthResp
     )
 
 
-@router.post("/transcribe", response_model=TranscriptionResponse)
-async def transcribe_audio(
+@router.post("/voice/translate", response_model=VoiceTranslateResponse)
+async def translate_voice(
     audio: UploadFile = File(...),
-    language: str = Form(default="auto"),
+    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-) -> TranscriptionResponse:
+) -> VoiceTranslateResponse:
     audio_service = AudioService(settings)
-    speech_service = SpeechService(settings)
+    temp_path: str | None = None
+    try:
+        temp_path = await audio_service.validate_and_save_temp(audio)
+        logger.info("Processing uploaded audio clip.")
+        result = process_voice(audio_path=temp_path, db=db)
+        return VoiceTranslateResponse(**result)
+    finally:
+        audio_service.cleanup_temp(temp_path)
 
-    audio_bytes, filename = await audio_service.validate_and_read(audio)
-    logger.info("Transcribing '%s' (%d bytes, lang=%s)", filename, len(audio_bytes), language)
-    result = await speech_service.transcribe(audio_bytes, filename, language=language)
-    return TranscriptionResponse(**result)
 
+@router.post("/voice/translate-text", response_model=VoiceTranslateResponse)
+def translate_spoken_text(
+    payload: TextTranslateRequest,
+    db: Session = Depends(get_db),
+) -> VoiceTranslateResponse:
+    spoken_text = payload.text.strip()
+    if not spoken_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Spoken transcript is empty.",
+        )
 
-@router.post("/translate", response_model=TranslationResponse)
-async def translate_text(
-    payload: TranslationRequest,
-    settings: Settings = Depends(get_settings),
-) -> TranslationResponse:
-    translation_service = TranslationService(settings)
-    logger.info(
-        "Translating text (%d chars, %s -> %s)",
-        len(payload.text),
-        payload.source_language,
-        payload.target_language,
+    try:
+        english_text, source_language, record_status = detect_and_translate(spoken_text)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Translation failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Translation service failed. Check internet connection or provider config.",
+        ) from exc
+
+    try:
+        record = save_translation(
+            db=db,
+            original_text=spoken_text,
+            translated_text=english_text,
+            source_language=source_language,
+            target_language="en",
+            status=record_status,
+        )
+    except SQLAlchemyError as exc:
+        logger.error("Database save failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to save translation record to database.",
+        ) from exc
+
+    command = parse_command(english_text)
+
+    return VoiceTranslateResponse(
+        status="success",
+        translation_id=record.id,
+        original_text=record.original_text,
+        translated_text=record.translated_text,
+        source_language=record.source_language,
+        target_language=record.target_language,
+        command=command,
     )
-    result = await translation_service.translate(
-        text=payload.text,
-        source_language=payload.source_language,
-        target_language=payload.target_language,
-    )
-    return TranslationResponse(**result)
 
 
-@router.post("/process", response_model=VoiceProcessResponse)
-async def process_voice(
-    audio: UploadFile = File(...),
-    source_language: str = Form(default="auto"),
-    target_language: str = Form(default="en"),
-    settings: Settings = Depends(get_settings),
-) -> VoiceProcessResponse:
-    audio_service = AudioService(settings)
-    speech_service = SpeechService(settings)
-    translation_service = TranslationService(settings)
+@router.post("/voice/parse-command", response_model=StructuredCommand)
+def parse_english_command(payload: CommandParseRequest) -> StructuredCommand:
+    return parse_command(payload.text)
 
-    audio_bytes, filename = await audio_service.validate_and_read(audio)
-    logger.info(
-        "Processing voice '%s' (%d bytes, %s -> %s)",
-        filename,
-        len(audio_bytes),
-        source_language,
-        target_language,
-    )
 
-    transcription = await speech_service.transcribe(
-        audio_bytes,
-        filename,
-        language=source_language,
-    )
-    translation = await translation_service.translate(
-        text=transcription["transcript"],
-        source_language=transcription["language"],
-        target_language=target_language,
+@router.get("/translations", response_model=TranslationHistoryListResponse)
+def get_translation_history(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> TranslationHistoryListResponse:
+    try:
+        records, total = list_translations(db=db, limit=limit, offset=offset)
+    except SQLAlchemyError as exc:
+        logger.error("Failed to fetch translation history: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve translation history.",
+        ) from exc
+
+    return TranslationHistoryListResponse(
+        items=[TranslationHistoryItem.model_validate(r) for r in records],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
-    return VoiceProcessResponse(
-        transcript=transcription["transcript"],
-        translated_text=translation["translated_text"],
-        source_language=translation["source_language"],
-        target_language=translation["target_language"],
-        duration_seconds=transcription["duration_seconds"],
-        provider=translation["provider"],
-    )
+
+@router.get("/translations/{translation_id}", response_model=TranslationHistoryItem)
+def get_translation_by_id(
+    translation_id: int,
+    db: Session = Depends(get_db),
+) -> TranslationHistoryItem:
+    try:
+        record = get_translation(db=db, translation_id=translation_id)
+    except SQLAlchemyError as exc:
+        logger.error("Failed to fetch translation %d: %s", translation_id, type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve translation record.",
+        ) from exc
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Translation {translation_id} not found.",
+        )
+    return TranslationHistoryItem.model_validate(record)
+
+
+@router.delete("/translations/{translation_id}", response_model=DeleteTranslationResponse)
+def delete_translation_by_id(
+    translation_id: int,
+    db: Session = Depends(get_db),
+) -> DeleteTranslationResponse:
+    try:
+        deleted = delete_translation(db=db, translation_id=translation_id)
+    except SQLAlchemyError as exc:
+        logger.error("Failed to delete translation %d: %s", translation_id, type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to delete translation record.",
+        ) from exc
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Translation {translation_id} not found.",
+        )
+    return DeleteTranslationResponse(status="deleted", id=translation_id)

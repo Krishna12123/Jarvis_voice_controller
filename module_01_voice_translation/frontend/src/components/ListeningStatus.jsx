@@ -1,8 +1,9 @@
 const STATUS_LABELS = {
-  idle: 'Ready to listen',
-  listening: 'Listening...',
-  processing: 'Transcribing & translating...',
-  ready: 'Translation complete',
+  idle: 'Off — tap mic for always-on listening',
+  standby: 'Always listening — say "Jarvis"',
+  capturing: 'Jarvis detected — capturing command...',
+  processing: 'Translating & saving...',
+  success: 'Saved! Listening for "Jarvis"...',
   error: 'Something went wrong',
 };
 

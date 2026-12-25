@@ -1,44 +1,54 @@
 export default function TranslationPanel({
-  transcript,
+  originalText,
   translatedText,
-  sourceLanguage,
-  targetLanguage,
-  provider,
-  durationSeconds,
+  sourceLanguage = 'hi',
+  targetLanguage = 'en',
+  translationId,
+  command,
 }) {
   return (
-    <section className="translation-grid" aria-label="Transcription and translation results">
-      <article className="panel-card">
-        <div className="panel-header">
-          <span>Transcript</span>
-          <span>{sourceLanguage || 'auto'}</span>
-        </div>
-        <div className="panel-body">
-          {transcript || (
-            <span className="panel-placeholder">
-              Speak into your microphone to capture speech...
-            </span>
-          )}
-        </div>
-        {typeof durationSeconds === 'number' && durationSeconds > 0 && (
-          <div className="panel-meta">Duration: {durationSeconds.toFixed(1)}s</div>
-        )}
-      </article>
+    <section className="results-stack" aria-label="Transcription and translation results">
+      <div className="translation-grid">
+        <article className="panel-card">
+          <div className="panel-header">
+            <span>Hindi Transcript</span>
+            <span>{sourceLanguage}</span>
+          </div>
+          <div className="panel-body">
+            {originalText || (
+              <span className="panel-placeholder">
+                Speak in Hindi to capture your transcript...
+              </span>
+            )}
+          </div>
+          {translationId && <div className="panel-meta">Record ID: #{translationId}</div>}
+        </article>
 
-      <article className="panel-card">
-        <div className="panel-header">
-          <span>Translation</span>
-          <span>{targetLanguage || 'en'}</span>
-        </div>
-        <div className="panel-body">
-          {translatedText || (
-            <span className="panel-placeholder">
-              Translated output will appear here...
-            </span>
-          )}
-        </div>
-        {provider && <div className="panel-meta">Provider: {provider}</div>}
-      </article>
+        <article className="panel-card">
+          <div className="panel-header">
+            <span>English Translation</span>
+            <span>{targetLanguage}</span>
+          </div>
+          <div className="panel-body">
+            {translatedText || (
+              <span className="panel-placeholder">
+                Translated English text will appear here...
+              </span>
+            )}
+          </div>
+          {translationId && <div className="panel-meta">Saved to SQLite</div>}
+        </article>
+      </div>
+
+      {command && (
+        <article className="panel-card command-card">
+          <div className="panel-header">
+            <span>AI Command Understanding (Preview — No Execution)</span>
+            <span className={`command-status ${command.status}`}>{command.status}</span>
+          </div>
+          <pre className="command-json">{JSON.stringify(command, null, 2)}</pre>
+        </article>
+      )}
     </section>
   );
 }
