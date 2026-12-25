@@ -14,6 +14,8 @@ from app.schemas.command_schema import CommandParseRequest, StructuredCommand
 from app.schemas.voice_schema import (
     DeleteTranslationResponse,
     HealthResponse,
+    PermissionEventRequest,
+    PermissionEventResponse,
     TextTranslateRequest,
     TranslationHistoryItem,
     TranslationHistoryListResponse,
@@ -95,6 +97,12 @@ def translate_spoken_text(
         ) from exc
 
     command = parse_command(english_text)
+    if command.intent == "make_call":
+        logger.info(
+            "Parsed intent=make_call entities=%s status=%s (preview only; no phone agent attached).",
+            command.entities,
+            command.status,
+        )
 
     return VoiceTranslateResponse(
         status="success",
@@ -110,6 +118,21 @@ def translate_spoken_text(
 @router.post("/voice/parse-command", response_model=StructuredCommand)
 def parse_english_command(payload: CommandParseRequest) -> StructuredCommand:
     return parse_command(payload.text)
+
+
+@router.post("/voice/permission-event", response_model=PermissionEventResponse)
+def log_permission_event(payload: PermissionEventRequest) -> PermissionEventResponse:
+    """Log client-side OS/browser/device permission failures for diagnostics."""
+    log_level = logger.warning if payload.status.lower() != "granted" else logger.info
+    log_level(
+        "Permission event | source=%s permission=%s status=%s platform=%s detail=%s",
+        payload.source,
+        payload.permission,
+        payload.status,
+        payload.platform,
+        payload.detail,
+    )
+    return PermissionEventResponse(logged=True, status=payload.status)
 
 
 @router.get("/translations", response_model=TranslationHistoryListResponse)

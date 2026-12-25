@@ -48,3 +48,16 @@ class TranslationHistoryListResponse(BaseModel):
 class DeleteTranslationResponse(BaseModel):
     status: str = "deleted"
     id: int
+
+
+class PermissionEventRequest(BaseModel):
+    source: str = Field(..., min_length=1, max_length=64)
+    permission: str = Field(..., min_length=1, max_length=64)
+    status: str = Field(..., min_length=1, max_length=32)
+    detail: str = Field(..., min_length=1, max_length=500)
+    platform: str = Field(default="unknown", max_length=64)
+
+
+class PermissionEventResponse(BaseModel):
+    logged: bool = True
+    status: str

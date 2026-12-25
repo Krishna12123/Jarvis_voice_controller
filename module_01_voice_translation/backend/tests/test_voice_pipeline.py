@@ -163,3 +163,20 @@ def test_english_text_not_translated_passthrough(client: TestClient):
     assert body["original_text"] == "What's the weather today?"
     assert body["translated_text"] == "What's the weather today?"
 
+
+def test_permission_event_logging_endpoint(client: TestClient, caplog):
+    with caplog.at_level("WARNING"):
+        res = client.post(
+            "/api/v1/voice/permission-event",
+            json={
+                "source": "jarvis-frontend",
+                "permission": "system_mic",
+                "status": "denied",
+                "detail": "Permission denied by system",
+                "platform": "windows",
+            },
+        )
+    assert res.status_code == 200
+    assert res.json() == {"logged": True, "status": "denied"}
+    assert "Permission denied by system" in caplog.text
+

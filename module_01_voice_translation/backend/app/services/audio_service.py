@@ -146,6 +146,12 @@ def process_voice(audio_path: str, db: Session) -> dict:
         ) from exc
 
     command = parse_command(english_text)
+    if command.intent == "make_call":
+        logger.info(
+            "Parsed intent=make_call entities=%s status=%s (preview only; no phone agent attached).",
+            command.entities,
+            command.status,
+        )
 
     return {
         "status": "success",
